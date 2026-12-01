@@ -82,3 +82,9 @@ Email registration requires transactional mail configuration. The browser suite 
 - [Discovery, demand reporting and metric definitions](GROWTH_STRATEGY.md)
 - [Operating budgets](COST_ESTIMATES.md)
 - [Closed beta checklist](BETA_CHECKLIST.md)
+
+## REISSUE Engine integration
+
+Use [API contracts](API_CONTRACTS.md) and the response types in `lib/engine/contracts.ts` for Discover, brand archives, workspace administration, and intelligence screens. [Database setup](DATABASE.md) covers the restricted Engine login and migrations. [Roadmap](ROADMAP.md) records verification and pilot prerequisites.
+
+Set `ENGINE_DATABASE_URL` alongside the existing disposable test database settings to include the Engine journey in `npm run test:e2e`.

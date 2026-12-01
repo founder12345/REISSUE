@@ -1,5 +1,7 @@
 import { asActor } from '@/lib/db';
 import { viewer, limit } from '@/lib/auth';
+import { engineTransaction } from '@/lib/engine/db';
+import { exportOwnDemand } from '@/lib/engine/demand';
 
 const sections = {
   profile:'SELECT email,name,username,search_history,created_at,email_verified_at FROM profiles WHERE id=$1',
@@ -35,6 +37,16 @@ export async function GET(){
     for(const [key,sql] of Object.entries(sections))output[key]=(await client.query(sql,[user.id])).rows;
     return output;
   });
+  const engineConfigured=process.env.VERCEL_ENV==='preview'
+    ? process.env.PREVIEW_ENGINE_DATABASE_URL : process.env.ENGINE_DATABASE_URL;
+  if (engineConfigured) {
+    try {
+      const {signals}=await engineTransaction(user.id,client=>exportOwnDemand(client,user.id));
+      data.engineDemand=signals;
+    } catch {
+      return Response.json({error:'Account export temporarily unavailable.'},{status:503,headers:{'Cache-Control':'private, no-store'}});
+    }
+  }
   return Response.json({exportedAt:new Date().toISOString(),...data},{headers:{'Cache-Control':'private, no-store',
     'Content-Disposition':'attachment; filename="reissue-account-data.json"'}});
 }

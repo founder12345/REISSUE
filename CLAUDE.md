@@ -1,1 +1,1 @@
-Follow [AGENTS.md](AGENTS.md) for shared ownership. Use [API_CONTRACTS.md](API_CONTRACTS.md) and `lib/engine/contracts.ts` for frontend integration. Existing frontend routes remain under frontend ownership.
+Follow [AGENTS.md](AGENTS.md) for shared ownership. Use [API_CONTRACTS.md](API_CONTRACTS.md) and `lib/engine/contracts.ts` for frontend integration. Claude Code owns the production interface and its routes.

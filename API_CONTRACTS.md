@@ -11,12 +11,13 @@ Error bodies are `{ "error": { "code": "INVALID_INPUT", "message": "…" } }`. S
 | GET | `/catalogue?q=…` | Discover catalogue |
 | GET | `/archives/:slug?q=…` | Brand identity, configuration, and archive catalogue |
 | GET | `/catalogue/:productId?source=discover&campaignId=…` | Public product and optional active campaign |
-| GET, POST | `/workspaces` | Workspace list and administrator provisioning |
+| GET, POST | `/workspaces` | Workspace list, approved owner onboarding, and administrator provisioning |
 | GET, PATCH | `/workspaces/:brandId` | Workspace overview and owner archive settings |
 | GET, POST | `/workspaces/:brandId/invitations` | List invitations and invite a verified-email recipient |
 | DELETE | `/workspaces/:brandId/invitations/:invitationId` | Revoke a pending invitation |
 | POST | `/invitations/accept` | Accept an invitation using its one-time token |
 | GET | `/workspaces/:brandId/members` | Workspace membership |
+| GET | `/workspaces/:brandId/audit` | Owner-only audit history |
 | DELETE | `/workspaces/:brandId/members/:userId` | Owner removes a non-owner |
 | GET, POST | `/workspaces/:brandId/products` | Tenant catalogue and draft creation |
 | GET, PATCH | `/workspaces/:brandId/products/:productId` | Private product and editorial details |
@@ -31,11 +32,11 @@ Error bodies are `{ "error": { "code": "INVALID_INPUT", "message": "…" } }`. S
 | POST | `/workspaces/:brandId/campaigns/:campaignId/outcomes/:outcomeId/review` | Administrator evidence review |
 | GET | `/workspaces/:brandId/export?format=json` | Paginated aggregate JSON or CSV |
 | GET | `/demand` | Consumer-owned active signals |
-| PUT, DELETE | `/demand/:productId` | Submit or withdraw the current consumer's signal |
+| PUT, PATCH, DELETE | `/demand/:productId` | Submit, correct, or withdraw the current consumer's signal |
 
-Paths are relative to `/api/v1`. The Zod schemas and inferred input types in `lib/engine/contracts.ts` specify validation and request shapes. The frontend should keep lifecycle and publication controls independent and display both explicitly.
+Paths are relative to `/api/v1`. The Zod schemas, `EngineInputs`, and response types in `lib/engine/contracts.ts` specify validation and JSON shapes. Use `ApiResult<T>` and `ApiPage<T>` for envelopes. The frontend should keep lifecycle and publication controls independent and display both explicitly.
 
-Example request to register a verified preference for a published product:
+A consumer with a verified session can submit a preference for a published product.
 
 ```ts
 await fetch('/api/v1/demand/42', {
@@ -45,4 +46,20 @@ await fetch('/api/v1/demand/42', {
 });
 ```
 
-Repeated submission of the same product and campaign preserves its first channel and original submission time. Only the authenticated consumer can read or withdraw their own entry. Use the existing account registration and verification flow first. Source records the validated entry channel selected by the caller. It establishes neither first-touch identity nor a purchase. Archive or embedded requests include the corresponding `brandSlug`; campaign requests include `campaignId`.
+Repeated submission of the same product and campaign preserves its first channel and original submission time. Only the authenticated consumer can read or withdraw their own entry. Use the existing account registration and verification flow first. Source records the declared entry channel, validated against product publication permissions. Archive or embedded requests include `brandSlug`. Campaign submissions include `campaignId` in the body. For correction and withdrawal of a campaign signal, set `?campaignId=…`. A correction replaces the optional preferences and preserves the original source and timestamp. Use a hosted deep link for embedded partners during the pilot.
+
+## Workspace and campaign integration
+
+- A verified brand owner with approved community archive membership opens a workspace with `{brandId}`. A verified platform administrator can provision a workspace with `{brandId, ownerEmail}`. Existing workspaces use the invitation flow.
+- An owner issues a token to the intended email and shares it privately. The invitation is bound to the verified recipient, expires in seven days, and is consumed on acceptance. Use a POST body for the token and keep it out of query strings, telemetry and logs.
+- The publication operation accepts independent archive, Discover and embedded permissions and records evidence. An editorial edit clears the previous authorization. An active or paused campaign must close before product details can change.
+- An `R2` product with an authorized channel can run a campaign. Pause the campaign before confirming `R3` and then `R4`. Closing with a production decision requires `R4` and owner authorization. An independently reviewed outcome with positive production and sales supports `R5`.
+- CSV exports put the next cursor in `X-Next-Cursor`. JSON uses the pagination envelope. The brand export contains product-level totals and confidence labels.
+
+## Intelligence interpretation
+
+Product intelligence counts unique verified accounts among active signals. Where an account has multiple signals for a product, its first active signal supplies timing, source and preferences for product aggregates. A scoped campaign view counts the selected campaign's requests. A null sample size means one to four requests were suppressed. Zero is an empty sample. Trend and distribution buckets require at least five responses and apply an additional complement check. Categories and windows with fewer observations can be absent, so totals and visible buckets can differ. These controls limit exposure in small samples. Repeated comparisons still call for an independent privacy review before a wider launch.
+
+The opportunity score is a versioned prioritization heuristic. Its response includes weighted components and the price, demand and cost assumptions. Manufacturing evidence and exclusions appear explicitly. Price bands use 500 minor-unit intervals within each currency, and the model only includes bands whose lower edge meets the proposed price. Direct attribution reports the validated collection channel. First-touch discovery and independently measured conversion require additional evidence.
+
+Production scenarios use integer minor units and basis points. By default they use the disclosed verified sample. Set `assumedRequests` for a stated scenario basis. A campaign can snapshot these assumptions at closure. Outcome reports explicitly identify their period, verification status, and whether they cover the full production run. Sell-through uses reported units sold divided by units manufactured with returns reported separately. Observed conversion requires an independently reviewed, matched cohort whose size fits the verified campaign sample at close. Comparisons to the scenario require a report covering the full run.

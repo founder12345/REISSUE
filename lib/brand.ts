@@ -9,7 +9,7 @@ export async function brandCampaigns(id:string,user:string){
     FROM campaigns c JOIN products p ON p.id=c.product_id JOIN brand_members m ON m.brand_id=p.brand_id AND m.user_id=$2
     LEFT JOIN campaign_supporters s ON s.campaign_id=c.id
     WHERE p.brand_id=$1 AND p.deleted_at IS NULL AND c.status<>'Under moderation' AND c.rejected_at IS NULL
-    GROUP BY c.id,p.id ORDER BY supporters DESC,c.id DESC`,[id,user])).rows;
+    GROUP BY c.id,p.id,p.name,p.demo ORDER BY supporters DESC,c.id DESC`,[id,user])).rows;
 }
 export function csvCell(value:unknown){
   const raw=String(value??'');

@@ -34,7 +34,7 @@ export default async function BrandDashboard({params,searchParams}:{params:Promi
       JOIN brand_members m ON m.brand_id=x.brand_id AND m.user_id=$2 WHERE x.brand_id=$1`,[id,user.id]),
     db.query<{id:string;name:string;sources:string[]}>(`SELECT p.id,p.name,array_agg(s.url ORDER BY s.url) sources
       FROM products p JOIN product_sources s ON s.product_id=p.id JOIN brand_members m ON m.brand_id=p.brand_id AND m.user_id=$2
-      WHERE p.brand_id=$1 AND NOT p.demo AND p.deleted_at IS NULL GROUP BY p.id ORDER BY p.id DESC LIMIT 15`,[id,user.id]),
+      WHERE p.brand_id=$1 AND NOT p.demo AND p.deleted_at IS NULL GROUP BY p.id,p.name ORDER BY p.id DESC LIMIT 15`,[id,user.id]),
   ]);
   const live=campaigns.filter(c=>!c.demo);
   const total=live.reduce((sum,c)=>sum+c.supporters,0);

@@ -52,6 +52,7 @@ Repeated submission of the same product and campaign preserves its first channel
 
 - A verified brand owner with approved community archive membership opens a workspace with `{brandId}`. A verified platform administrator can provision a workspace with `{brandId, ownerEmail}`. Existing workspaces use the invitation flow.
 - An owner issues a token to the intended email and shares it privately. The invitation is bound to the verified recipient, expires in seven days, and is consumed on acceptance. Use a POST body for the token and keep it out of query strings, telemetry and logs.
+- Public imagery uses the authorized HTTPS URL. Serve it from the origin allowed by the current image policy or coordinate an approved origin with the frontend owner.
 - The publication operation accepts independent archive, Discover and embedded permissions and records evidence. An editorial edit clears the previous authorization. An active or paused campaign must close before product details can change.
 - An `R2` product with an authorized channel can run a campaign. Pause the campaign before confirming `R3` and then `R4`. Closing with a production decision requires `R4` and owner authorization. An independently reviewed outcome with positive production and sales supports `R5`.
 - CSV exports put the next cursor in `X-Next-Cursor`. JSON uses the pagination envelope. The brand export contains product-level totals and confidence labels.

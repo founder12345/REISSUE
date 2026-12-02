@@ -1,0 +1,16 @@
+[
+  { "query": "Apple A1238", "expected": "ipod-classic" },
+  { "query": "Sony metal cassette player", "expected": "walkman-tps-l2" },
+  { "query": "Sony Walkman from 1979", "expected": "walkman-tps-l2" },
+  { "query": "Olympus film camera", "expected": "olympus-xa" },
+  { "query": "Braun pocket calculator", "expected": "braun-et66" },
+  { "query": "F100", "expected": "casio-f-100" },
+  { "query": "old navy arcteryx jacket", "expected": "alpha-sv-archive" },
+  { "query": "walman", "expected": "walkman-tps-l2" },
+  { "query": "\"click wheel\"", "expected": "ipod-classic" },
+  { "query": "LOAD-1", "expected": "perf-fixture-1" },
+  { "query": "LOAD-100000", "expected": "perf-fixture-100000" },
+  { "query": "LOAD-100001", "expected": null },
+  { "query": "bicycle pump", "expected": null },
+  { "query": "Sony Walkman from the 1990s", "expected": null }
+]

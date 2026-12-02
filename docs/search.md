@@ -26,6 +26,6 @@ GIN indexes support full text, identifiers and trigram candidate conditions. Que
 
 ## Evaluation
 
-The human-curated corpus in `tests/search/queries.json` contains 118 reference, brand, prefix, typo, accent, attribute, quoted-phrase, synonym and no-match cases. It targets the six named demo records. Run `SEARCH_TEST_ORIGIN=http://localhost:3210 npm run test:search` against a running seeded app. Use `SEARCH_TEST_REPEATS` and `SEARCH_TEST_CONCURRENCY` for additional samples.
+Run `npm run test:search` against a running app backed by a disposable database seeded with the six demo products. The 126 curated cases cover references, brands, prefixes, typos, accents, attributes, quoted phrases, synonyms, and no-match queries.
 
-For volume checks, run `tests/search/load-fixtures.sql` against a disposable seeded database only. The generated rows exist solely to exercise index and selectivity behaviour. Their overlapping vocabulary can change result expectations. The benchmark uses the real autocomplete endpoint and reports end-to-end HTTP latency from the local test runner.
+For the volume gate, load rows 1–100,000 from `tests/search/load-fixtures.sql` into a separate seeded database and run `npm run test:search -- --loaded`. It replays the 126 requests to validate autocomplete responses and measure latency. It also checks exact results against `tests/search/loaded-queries.json`, whose queries identify products or establish a no-match expectation at that scale. The broad-query overlap statistics are reported separately. See [the benchmark runbook](../SEARCH_BENCHMARKS.md).

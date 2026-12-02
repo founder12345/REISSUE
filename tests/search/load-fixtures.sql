@@ -8,7 +8,7 @@
 \set to_n 100000
 \endif
 BEGIN;
-ALTER TABLE products DISABLE TRIGGER search_products;
+ALTER TABLE product_records DISABLE TRIGGER search_products;
 INSERT INTO brands(slug,name) VALUES('reissue-load-fixture','REISSUE internal performance fixture') ON CONFLICT DO NOTHING;
 WITH words AS (
   SELECT ARRAY['cassette','camera','calculator','outdoor','music','pocket','digital','film','silver','player','watch','nylon','metal','black','blue','sport','lens','rangefinder','shell','aluminium'] AS value
@@ -22,8 +22,8 @@ SELECT 'perf-fixture-'||n,'Load fixture '||n||'-'||substr(md5(n::text),1,8),b.id
 FROM generate_series(:from_n,:to_n) n CROSS JOIN words
 JOIN brands b ON b.slug='reissue-load-fixture'
 JOIN categories_numbered c ON c.ordinal=1+n%(SELECT count(*) FROM categories_numbered);
-ALTER TABLE products ENABLE TRIGGER search_products;
+ALTER TABLE product_records ENABLE TRIGGER search_products;
 SELECT rebuild_product_search();
 COMMIT;
-ANALYZE products;
+ANALYZE product_records;
 ANALYZE product_search;

@@ -62,9 +62,11 @@ Set `CHROMIUM_PATH` to use an already installed Chromium binary.
 
 ## Vercel launch checks
 
+Automatic Vercel deployments from Git are paused in `vercel.json`. Development and verification run locally until deployment is approved.
+
 Run all migrations against the target database before promotion and use a separate seeded database for a private preview. Keep `APP_ORIGIN` aligned with the exact origin used by each environment. Verify `/robots.txt`, `/sitemap.xml`, sign-in, a catalogue query and a reversible campaign interest registration after deployment. If upgrading an existing local demo database, rerun `npm run db:seed` to load the five attributed replacement photographs.
 
-Run `npm run test:search` against a running seeded app to check the 118-case search corpus. The [launch audit](docs/launch-audit.md) documents implementation changes, local measurements and remaining production work. Review the [privacy](app/privacy/page.tsx) and [terms](app/terms/page.tsx) drafts before opening registration.
+Run `npm run test:search` against a running seeded app to check all 126 relevance cases. The [loaded-catalogue gate](SEARCH_BENCHMARKS.md) covers search with 100,000 synthetic records. The [launch audit](docs/launch-audit.md) documents implementation changes, local measurements and remaining production work. Review the [privacy](app/privacy/page.tsx) and [terms](app/terms/page.tsx) drafts before opening registration.
 
 ## Phase 3
 - [Vercel deployment and Google OAuth](DEPLOYMENT.md)
@@ -82,3 +84,9 @@ Email registration requires transactional mail configuration. The browser suite 
 - [Discovery, demand reporting and metric definitions](GROWTH_STRATEGY.md)
 - [Operating budgets](COST_ESTIMATES.md)
 - [Closed beta checklist](BETA_CHECKLIST.md)
+
+## REISSUE Engine integration
+
+Use [API contracts](API_CONTRACTS.md) and the response types in `lib/engine/contracts.ts` for Discover, brand archives, workspace administration, and intelligence screens. [Database setup](DATABASE.md) covers the restricted Engine login and migrations. [Roadmap](ROADMAP.md) records verification and pilot prerequisites.
+
+Set `ENGINE_DATABASE_URL` alongside the existing disposable test database settings to include the Engine journey in `npm run test:e2e`.

@@ -1,7 +1,7 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { Pool } from 'pg';
 import { action, origin, password, register } from './helpers';
-import { type EngineInputs, type ApiPage, type DemandIntelligence, type Lifecycle, type PublicProduct } from '../../lib/engine/contracts';
+import { type EngineInputs, type ApiPage, type DemandIntelligence, type WorkspaceIntelligence, type CampaignHistory, type Lifecycle, type PublicProduct } from '../../lib/engine/contracts';
 
 type Product={id:string;slug:string;lifecycle:Lifecycle};
 type Campaign={id:string;status:string};
@@ -88,7 +88,7 @@ test('Engine workspace, verified demand, isolation, commercial outcome and accou
 
     const productInput={
       name:'Synthetic waxed tote '+prefix,slug:prefix+'-waxed-tote',category:'accessories',
-      description:'Synthetic archive fixture for a discontinued bag.',discontinuedConfirmed:true,releaseYear:2014,discontinuedYear:2020,
+      description:'Synthetic archive fixture for a discontinued bag.',discontinuedConfirmed:true,releaseYear:2014,releaseDate:'2014-05-19',history:'History reported by the synthetic brand.',discontinuedYear:2020,
       colours:['Ink'],materials:['Waxed cotton'],variants:['Ink'],sizes:['Standard'],
       provenance:{kind:'brand',reference:'Internal synthetic source '+prefix,rights:'Synthetic authorized fixture',retrievedOn:'2025-01-01'},
     } satisfies EngineInputs['editorial'];
@@ -98,6 +98,10 @@ test('Engine workspace, verified demand, isolation, commercial outcome and accou
     const publicPath=root+'/catalogue/'+product.id;
     expect(product.lifecycle).toBe('Draft');
     expect(status(await owner.client.post(workspace+'/products',{headers,data:productInput}))).toBe(409);
+    expect(status(await editor.client.post(workspace+'/products',{headers,data:{
+      ...productInput,slug:productInput.slug+'-copy',name:productInput.name.replaceAll(' ','--'),
+    }}))).toBe(409);
+
     expect(status(await other.client.get(path))).toBe(404);
     expect(status(await other.client.get(foreign+'/products/'+product.id))).toBe(404);
     expect(status(await request.get(publicPath))).toBe(404);
@@ -125,10 +129,18 @@ test('Engine workspace, verified demand, isolation, commercial outcome and accou
     await data(await owner.client.put(path+'/publication',{headers,data:publish}));
     const publicView=await data<{product:PublicProduct;campaign:Campaign|null}>(await request.get(publicPath));
     expect(publicView.product.id).toBe(product.id);
+    expect(publicView.product).toMatchObject({releaseDate:'2014-05-19',history:productInput.history});
     expect(publicView.product).not.toHaveProperty('provenance');
     expect(publicView.product).not.toHaveProperty('feasibility');
     expect(publicView.campaign).toBeNull();
     expect(status(await request.get(publicPath+'?source=archive&brandSlug=wrong-brand'))).toBe(404);
+    await direct(editor.id,async connection=>{
+      await expect(connection.query('UPDATE public.product_records SET history=$2 WHERE id=$1',[product.id,'Unauthorized editorial change']))
+        .rejects.toMatchObject({code:'23514'});
+    });
+    await direct(other.id,async connection=>{
+      await expect(connection.query('SELECT * FROM reissue_engine.demand_buckets')).rejects.toMatchObject({code:'42501'});
+    });
     expect(status(await request.get('/products/'+product.slug))).toBe(404);
     expect((await fixture.query('SELECT 1 FROM product_search WHERE product_id=$1',[product.id])).rowCount).toBe(0);
     expect((await fixture.query('SELECT count(*) FROM product_records WHERE id=$1',[product.id])).rows[0].count).toBe('1');
@@ -140,6 +152,12 @@ test('Engine workspace, verified demand, isolation, commercial outcome and accou
     }}),201);
     const firstPage=await data<ApiPage<Product>>(await analyst.client.get(workspace+'/products?limit=1'));
     expect(firstPage.items[0].id).toBe(secondProduct.id);
+    const edited=await data<{releaseDate:string;history:string;description:string}>(await editor.client.patch(workspace+'/products/'+secondProduct.id,{headers,data:{
+      ...productInput,releaseDate:undefined,history:undefined,name:'Synthetic second '+prefix,slug:prefix+'-second',
+      description:'An updated description for the synthetic brand record.',
+    }}));
+    expect(edited).toMatchObject({releaseDate:'2014-05-19',history:productInput.history,description:'An updated description for the synthetic brand record.'});
+
     const secondPage=await data<ApiPage<Product>>(await analyst.client.get(workspace+'/products?limit=1&cursor='+firstPage.nextCursor));
     expect(secondPage.items[0].id).toBe(product.id);
     expect(secondPage.nextCursor).toBeNull();
@@ -194,6 +212,20 @@ test('Engine workspace, verified demand, isolation, commercial outcome and accou
       variants:[{variant:'Ink',count:5}],purchaseIntent:[{purchase_intent:'likely',count:5}],
     });
     expect(aggregate.opportunity.score).toBeGreaterThan(0);
+    expect(aggregate.demand.priceSpecificIntent).toEqual([{currency:'EUR',lower_minor:8500,count:5}]);
+    expect(aggregate.demand.origins).toEqual([{origin:'reissue',count:5}]);
+    expect(aggregate.demand.trendSeries.daily[0]?.count).toBe(5);
+    expect(aggregate.demand.trendSeries.weekly[0]?.count).toBe(5);
+    expect(aggregate.demand.trendSeries.monthly[0]?.count).toBe(5);
+    expect(aggregate.demand.growthRateBps).toBeNull();
+    const brandSummary=await data<WorkspaceIntelligence>(await analyst.client.get(workspace+'/intelligence?limit=1'));
+    expect(brandSummary.demand.sampleSize).toBe(5);
+    expect(brandSummary.popularity.items[0]).toMatchObject({productId:product.id,verifiedRequests:5});
+    expect(brandSummary.popularity.nextCursor).not.toBeNull();
+    expect((await data<WorkspaceIntelligence>(await analyst.client.get(workspace+'/intelligence?limit=1&cursor='+brandSummary.popularity.nextCursor)))
+      .popularity.items[0]).toMatchObject({productId:secondProduct.id,verifiedRequests:null});
+    expect(status(await other.client.get(workspace+'/intelligence'))).toBe(404);
+
     const campaignDemand=await data<{demand:DemandIntelligence}>(await owner.client.get(path+'/intelligence?campaignId='+campaign.id));
     expect(campaignDemand.demand.sampleSize).toBe(5);
     await direct(other.id,async connection=>{
@@ -236,14 +268,19 @@ test('Engine workspace, verified demand, isolation, commercial outcome and accou
     const date=new Date().toISOString().slice(0,10);
     const outcome=await data<Outcome>(await owner.client.post(campaignPath+'/outcomes',{headers,data:{
       periodStart:date,periodEnd:date,coversFullRun:true,unitsManufactured:10,unitsSold:5,returns:1,netRevenueMinor:39000,currency:'EUR',
-      source:'Synthetic ledger for local integration test',matchedCohort:{requests:5,buyers:3,evidence:'Matched synthetic campaign cohort.'},
+      source:'Synthetic ledger for local integration test',campaignExpensesMinor:35000,coversAllCampaignCosts:true,matchedCohort:{requests:5,buyers:3,evidence:'Matched synthetic campaign cohort.'},
     }}),201);
     expect(outcome).toMatchObject({status:'brand_reported',observedConversionBps:null,sellThroughBps:5000,scenarioComparison:{salesDelta:4}});
     const reviewPath=campaignPath+'/outcomes/'+outcome.id+'/review';
     const review={status:'independently_verified',evidence:'Isolated scenario audit of synthetic ledger.'};
     expect(status(await owner.client.post(reviewPath,{headers,data:review}))).toBe(403);
     const reviewed=await data<Outcome>(await admin.client.post(reviewPath,{headers,data:review}));
-    expect(reviewed.observedConversionBps).toBe(6000);
+    expect(reviewed).toMatchObject({
+      observedConversionBps:6000,conversionDifferenceBps:3000,
+      scenarioComparison:{plannedRevenueMinor:8000,revenueDeltaMinor:31000,expenseDeltaMinor:-16000,contributionDeltaMinor:47000},
+    });
+    const history=await data<ApiPage<CampaignHistory>>(await owner.client.get(workspace+'/campaigns?productId='+product.id));
+    expect(history.items[0].latestFullRun).toMatchObject({id:outcome.id,status:'independently_verified',campaignExpensesMinor:35000});
     await lifecycle('R5');
     const audit=await data<ApiPage<{action:string}>>(await owner.client.get(workspace+'/audit'));
     expect(audit.items.map(row=>row.action)).toContain('outcome.reviewed');
@@ -253,7 +290,14 @@ test('Engine workspace, verified demand, isolation, commercial outcome and accou
     expect(await action(consumer.client,{action:'delete-account',password})).toContain('Your account was deleted.');
     expect(status(await consumer.client.get(root+'/demand'))).toBe(401);
     expect((await fixture.query('SELECT 1 FROM reissue_engine.demand_presence WHERE user_id=$1',[consumer.id])).rowCount).toBe(0);
+    expect((await fixture.query('SELECT 1 FROM reissue_engine.demand_scope_first WHERE user_id=$1',[consumer.id])).rowCount).toBe(0);
+    expect((await data<WorkspaceIntelligence>(await owner.client.get(workspace+'/intelligence'))).demand.sampleSize).toBeNull();
+
     expect((await fixture.query('SELECT verified_requests FROM reissue_engine.demand_totals WHERE product_id=$1',[product.id])).rows[0].verified_requests).toBe(4);
+    await data(await editor.client.post(path+'/lifecycle',{headers,data:{
+      status:'RX',reason:'Synthetic regulatory review is pending.',feasibility:'confirmed',exclusions:['unresolved_regulatory'],
+    }}));
+    expect(status(await request.get(publicPath))).toBe(404);
     expect(await action(editor.client,{action:'delete-account',password})).toContain('Your account was deleted.');
     expect((await fixture.query('SELECT 1 FROM reissue_engine.invitations WHERE id=$1',[editorInvite.id])).rowCount).toBe(0);
     const throttled=await Promise.all(Array.from({length:31},()=>consumer3.client.put(signals,{headers,data:signal})));

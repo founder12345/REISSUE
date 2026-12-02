@@ -4,6 +4,7 @@ import type { PoolClient } from 'pg';
 import { limit, viewer } from '@/lib/auth';
 import { configuredOrigin } from '@/lib/site';
 import { engineSchemas, type EngineQuery } from '@/lib/engine/contracts';
+import { workspaceIntelligence } from '@/lib/engine/intelligence';
 import { engineTransaction, EngineError, verifiedActor } from '@/lib/engine/db';
 import * as workspace from '@/lib/engine/workspaces';
 import * as catalogue from '@/lib/engine/catalogue';
@@ -28,6 +29,7 @@ const routes:Endpoint[]=[
   {method:'GET',path:/^workspaces$/,run:c=>workspace.workspaceList(c.client,c.query)},
   {method:'POST',path:/^workspaces$/,created:true,run:async c=>workspace.provisionWorkspace(c.client,c.actor,await c.body(engineSchemas.workspaceProvision))},
   {method:'GET',path:/^workspaces\/(?<brandId>[^/]+)$/,run:c=>workspace.workspaceOverview(c.client,c.brandId)},
+  {method:'GET',path:/^workspaces\/(?<brandId>[^/]+)\/intelligence$/,run:c=>workspaceIntelligence(c.client,c.brandId,c.query)},
   {method:'PATCH',path:/^workspaces\/(?<brandId>[^/]+)$/,run:async c=>workspace.updateWorkspace(c.client,c.actor,c.brandId,await c.body(engineSchemas.workspace))},
   {method:'GET',path:/^workspaces\/(?<brandId>[^/]+)\/members$/,run:c=>workspace.listMembers(c.client,c.brandId,c.query)},
   {method:'GET',path:/^workspaces\/(?<brandId>[^/]+)\/audit$/,run:c=>workspace.listAudit(c.client,c.brandId,c.query)},

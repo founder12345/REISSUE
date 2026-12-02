@@ -13,6 +13,7 @@ Error bodies are `{ "error": { "code": "INVALID_INPUT", "message": "…" } }`. S
 | GET | `/catalogue/:productId?source=discover&campaignId=…` | Public product and optional active campaign |
 | GET, POST | `/workspaces` | Workspace list, approved owner onboarding, and administrator provisioning |
 | GET, PATCH | `/workspaces/:brandId` | Workspace overview and owner archive settings |
+| GET | `/workspaces/:brandId/intelligence?limit=20` | Unique brand demand, trend series, and paginated product popularity |
 | GET, POST | `/workspaces/:brandId/invitations` | List invitations and invite a verified-email recipient |
 | DELETE | `/workspaces/:brandId/invitations/:invitationId` | Revoke a pending invitation |
 | POST | `/invitations/accept` | Accept an invitation using its one-time token |
@@ -25,7 +26,7 @@ Error bodies are `{ "error": { "code": "INVALID_INPUT", "message": "…" } }`. S
 | PUT | `/workspaces/:brandId/products/:productId/publication` | Explicit public channel permissions |
 | GET | `/workspaces/:brandId/products/:productId/intelligence` | Aggregates, trends, and opportunity components |
 | POST | `/workspaces/:brandId/products/:productId/scenarios` | Three deterministic feasibility scenarios |
-| GET, POST | `/workspaces/:brandId/campaigns` | Campaign list and draft creation |
+| GET, POST | `/workspaces/:brandId/campaigns` | Campaign list, full-run outcome history, and draft creation |
 | GET, PATCH | `/workspaces/:brandId/campaigns/:campaignId` | Campaign details and draft editing |
 | POST | `/workspaces/:brandId/campaigns/:campaignId/lifecycle` | Audited campaign transition |
 | GET, POST | `/workspaces/:brandId/campaigns/:campaignId/outcomes` | Outcome history and reporting |
@@ -57,10 +58,33 @@ Repeated submission of the same product and campaign preserves its first channel
 - An `R2` product with an authorized channel can run a campaign. Pause the campaign before confirming `R3` and then `R4`. Closing with a production decision requires `R4` and owner authorization. An independently reviewed outcome with positive production and sales supports `R5`.
 - CSV exports put the next cursor in `X-Next-Cursor`. JSON uses the pagination envelope. The brand export contains product-level totals and confidence labels.
 
+## Phase 02 contract additions
+
+- Product records accept optional `releaseDate` and `history`. An exact date establishes the year. Omitted fields on edits preserve stored values. An explicit null clears the corresponding field. Editing material content or provenance clears publication approvals in the same transaction. `unresolved_regulatory` is an eligibility exclusion. A reissued product can enter `RX` when a new exclusion is recorded.
+- `GET /workspaces/:brandId/intelligence?limit=10` returns `WorkspaceIntelligence` with `brandId`, `demand` and `popularity: { items, nextCursor }`. For example, a ranked item can be `{"productId":"42","name":"Example product","lifecycle":"R2","verifiedRequests":12}`. Follow the cursor with the same filters. An undisclosed count is null and shares a ranking bucket with empty counts.
+- `GET /workspaces/:brandId/campaigns?productId=42` returns the existing campaign list with `latestFullRun` for each entry. Report `campaignExpensesMinor` and set `coversAllCampaignCosts: true` only when manufacturing, fixed, and other variable costs are included. Partial expenses can be stored, while expense and contribution comparisons require all costs for the full run.
+- Existing routes, envelope and fields remain compatible. The opportunity response exposes `methodVersion: "2.0"`. A null score signals insufficient essential evidence or an eligibility exclusion. The deprecated `components.minimumOrderCoverage` field has zero weight. Scenario output includes `minimumOrderCoverageBps`.
+
 ## Intelligence interpretation
 
-Product intelligence counts unique verified accounts among active signals. Where an account has multiple signals for a product, its first active signal supplies timing, source and preferences for product aggregates. A scoped campaign view counts the selected campaign's requests. A null sample size means one to four requests were suppressed. Zero is an empty sample. Trend and distribution buckets require at least five responses and apply an additional complement check. Categories and windows with fewer observations can be absent, so totals and visible buckets can differ. These controls limit exposure in small samples. Repeated comparisons still call for an independent privacy review before a wider launch.
+Product and campaign demand use unique active verified accounts. Brand demand deduplicates across products and campaigns. The earliest active signal in each scope defines timing, attribution, and preferences. Withdrawal, correction, and account erasure update the associated aggregate counts. The reported sources are declared collection channels. Archive and embedded signals contribute to brand-originated demand and Discover contributes to REISSUE-originated demand.
 
-The opportunity score is a versioned prioritization heuristic. Its response includes weighted components and the price, demand and cost assumptions. Manufacturing evidence and exclusions appear explicitly. Price bands use 500 minor-unit intervals within each currency, and the model only includes bands whose lower edge meets the proposed price. Direct attribution reports the validated collection channel. First-touch discovery and independently measured conversion require additional evidence.
+`trendSeries` has the last 30 UTC days, 13 UTC weeks starting on Monday, and 12 UTC months. The original `trends` key retains its weekly shape. Growth in basis points compares the last two complete 30-day UTC windows. Growth is null with a zero prior period or a suppressed count. A null sample size indicates suppressed demand of one to four accounts. Zero denotes an empty scope. Reported positive buckets and their nonzero complements require at least five accounts. A date or preference category can be absent, and the total can exceed the sum of disclosed buckets.
 
-Production scenarios use integer minor units and basis points. By default they use the disclosed verified sample. Set `assumedRequests` for a stated scenario basis. A campaign can snapshot these assumptions at closure. Outcome reports explicitly identify their period, verification status, and whether they cover the full production run. Sell-through uses reported units sold divided by units manufactured with returns reported separately. Observed conversion requires an independently reviewed, matched cohort whose size fits the verified campaign sample at close. Comparisons to the scenario require a report covering the full run.
+Price bands use 500 minor-unit intervals per currency. `priceSpecificIntent` requires a stated price and a likely or very likely intent. Only matching currency bands with a lower edge at or above the campaign price contribute to opportunity scoring. Evidence labels distinguish passive community interest, verified requests, stated intent, and recorded commercial outcomes.
+
+### Opportunity methodology 2.0
+
+| Component | Weight | Normalization |
+| --- | ---: | --- |
+| Verified demand | 30% | Disclosed requests divided by 100 |
+| Price-specific intent | 25% | Qualifying disclosed requests divided by disclosed verified requests |
+| Manufacturing feasibility | 20% | Confirmed receives full credit and possible receives half |
+| Commercial contribution | 15% | Projected contribution margin divided by a 20% target |
+| Demand momentum | 10% | Positive difference across the two 30-day windows divided by 50 |
+
+Each component ratio is capped at one and floored at zero. Commercial contribution models a provisional 25% conversion against the qualifying stated-intent cohort, with disclosed brand costs and minimum order quantity. The response provides assumptions, missing information, evidence quality and the next validation action. No score is issued without eligibility, disclosed demand and intent, and the minimum feasibility and cost inputs. An unavailable growth window contributes zero with an incomplete-evidence indicator. The versioned score prioritizes validation work.
+
+Production scenarios use integer minor units and basis points. The default basis is the disclosed verified sample. Set `assumedRequests` for a stated scenario basis. Outputs include estimated revenue, variable and total expenses, contribution, inventory exposure, and the percentage of MOQ covered by projected sales. A campaign can snapshot these assumptions at closure.
+
+Outcome reports label brand-reported and independently verified results and identify their reporting period. Sell-through uses units sold divided by units manufactured, with returns shown separately. Observed conversion requires a reviewed matched cohort bounded by the campaign closing sample. The conversion difference additionally requires an observed snapshot basis covering that same full-run closing cohort. Full-run monetary comparisons use the campaign currency and keep partial expenses visible as reported data.

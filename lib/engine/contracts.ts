@@ -15,7 +15,7 @@ const tags = z.array(text(80)).max(30).refine(items => new Set(items).size === i
 const optionalText = text(1200).nullable();
 const channels = z.enum(['discover','archive','embedded']);
 const feasibility = z.enum(['unknown','possible','confirmed','impossible']);
-const eligibilityExclusion = z.enum(['permanent_exclusivity','unavailable_ip','unresolved_safety','manufacturing_impossible']);
+const eligibilityExclusion = z.enum(['permanent_exclusivity','unavailable_ip','unresolved_safety','manufacturing_impossible','unresolved_regulatory']);
 const lifecycle = z.enum(['Draft','R1','R2','R3','R4','R5','RX']);
 const scenario = z.strictObject({
   sellingPriceMinor: positiveMoney,
@@ -36,6 +36,8 @@ const editorial = z.strictObject({
   slug,
   category: slug,
   description: text(3000, 8),
+  history:text(5000).nullable().optional(),
+  releaseDate:z.iso.date().refine(value=>Number(value.slice(0,4))>=1000&&Number(value.slice(0,4))<=2100).nullable().optional(),
   model: text(100).nullable().default(null),
   releaseYear: z.number().int().min(1000).max(2100).nullable().default(null),
   discontinuedYear: z.number().int().min(1000).max(2100).nullable().default(null),
@@ -47,8 +49,16 @@ const editorial = z.strictObject({
   provenance: z.strictObject({
     kind: z.enum(['brand','licensed','historical']), reference: text(1200), rights: evidence, retrievedOn: z.iso.date(),
   }),
-}).refine(value => value.releaseYear === null || value.discontinuedYear === null || value.releaseYear <= value.discontinuedYear,
-  {path:['discontinuedYear'],message:'Discontinuation must follow release'});
+}).superRefine((value,context)=>{
+  const exactYear=value.releaseDate ? Number(value.releaseDate.slice(0,4)) : null;
+  if (exactYear!==null&&value.releaseYear!==null&&exactYear!==value.releaseYear) {
+    context.addIssue({code:'custom',path:['releaseDate'],message:'Release date and release year must agree'});
+  }
+  const year=exactYear??value.releaseYear;
+  if (year!==null&&value.discontinuedYear!==null&&year>value.discontinuedYear) {
+    context.addIssue({code:'custom',path:['discontinuedYear'],message:'Discontinuation must follow release'});
+  }
+});
 const campaignDraft = z.strictObject({
   title: text(120,2),
   opensAt: z.iso.datetime(), closesAt: z.iso.datetime(),
@@ -77,13 +87,16 @@ const outcome = z.strictObject({
   periodStart: z.iso.date(), periodEnd: z.iso.date(), coversFullRun:z.boolean().default(false),
   unitsManufactured: quantity, unitsSold: quantity, returns: quantity.nullable().default(null),
   netRevenueMinor: z.number().int().min(0).max(1_000_000_000_000_000), currency, source: evidence,
+  campaignExpensesMinor:z.number().int().min(0).max(1_000_000_000_000_000).nullable().default(null),
+  coversAllCampaignCosts:z.boolean().default(false),
   matchedCohort: z.strictObject({requests:quantity.min(5),buyers:quantity,evidence}).nullable().default(null),
 }).refine(value => value.periodStart <= value.periodEnd && value.unitsSold <= value.unitsManufactured &&
   (value.returns === null || value.returns <= value.unitsSold) &&
+  (!value.coversAllCampaignCosts || value.campaignExpensesMinor!==null) &&
   (!value.matchedCohort || value.matchedCohort.buyers <= Math.min(value.unitsSold,value.matchedCohort.requests)));
 
 export const engineSchemas = {
-  id, slug, uuid, channels, currency, scenarioSet,
+  id, slug, uuid, channels, currency, scenario, scenarioSet,
   workspace,
   workspaceProvision: z.strictObject({ brandId:id, ownerEmail:z.email().trim().toLowerCase().max(254).optional() }),
   invitation: z.strictObject({ email:z.email().trim().toLowerCase().max(254), role:z.enum(['editor','analyst']) }),
@@ -110,6 +123,7 @@ export const engineSchemas = {
     q:text(100).optional(),
     source:channels.optional(),
     campaignId:uuid.optional(),
+    productId:id.optional(),
     brandSlug:slug.optional(),
     format:z.enum(['json','csv']).optional(),
   }),
@@ -123,16 +137,22 @@ export type Role = 'owner' | 'editor' | 'analyst';
 export type Lifecycle = z.output<typeof lifecycle>;
 export type PublicProduct = {
   id:string; slug:string; name:string; description:string; brandId:string; brandSlug:string; brandName:string;
-  category:string; releaseYear:number|null; colours:string[]; materials:string[]; variants:string[]; sizes:string[];
+  category:string; releaseYear:number|null; releaseDate:string|null; history:string|null; colours:string[]; materials:string[]; variants:string[]; sizes:string[];
   authorizedImageUrl:string|null; lifecycle:Lifecycle; archive:boolean; discover:boolean; embedded:boolean;
 };
 export type PublicCampaign = {
   id:string; productId:string; title:string; opensAt:string; closesAt:string; currency:string; priceMinor:number; variants:string[];
 };
+export type PriceBand = {currency:string;lower_minor:number;count:number};
+export type TrendBucket = {period:string;count:number};
 export type DemandIntelligence = {
   sampleSize:number|null; recent30Days:number|null; previous30Days:number|null;
   sources:{ source:z.output<typeof channels>; count:number }[];
-  prices:{ currency:string; lower_minor:number; count:number }[];
+  prices:PriceBand[];
+  priceSpecificIntent:PriceBand[];
+  origins:{origin:'brand'|'reissue';count:number}[];
+  growthRateBps:number|null;
+  trendSeries:Record<'daily'|'weekly'|'monthly',TrendBucket[]>;
   variants:{ variant:string; count:number }[];
   purchaseIntent:{ purchase_intent:string; count:number }[];
   trends:{ week:string; count:number }[];
@@ -151,6 +171,7 @@ export type PublicArchive = {
 };
 export type PublicProductDetail = { product:PublicProduct; campaign:PublicCampaign|null; acceptingDemand:boolean };
 export type ProductDetails = z.output<typeof editorial> & {
+  releaseDate:string|null; history:string|null;
   id:string; brandId:string; lifecycle:Lifecycle; feasibility:z.output<typeof feasibility>;
   exclusions:z.output<typeof eligibilityExclusion>[]; decisionReason:string|null;
   publication:z.output<typeof publication> & {publishedAt:string|null};
@@ -168,10 +189,17 @@ export type Campaign = z.output<typeof campaignDraft> & {
 export type CommercialOutcome = {
   id:string; campaignId:string; periodStart:string; periodEnd:string; coversFullRun:boolean; unitsManufactured:number; unitsSold:number;
   returns:number|null; netRevenueMinor:number; currency:string; source:string; matchedRequests:number|null; matchedBuyers:number|null;
-  cohortEvidence:string|null; status:'brand_reported'|'independently_verified'|'rejected'; reviewEvidence:string|null; createdAt:string;
+  cohortEvidence:string|null; campaignExpensesMinor:number|null; coversAllCampaignCosts:boolean; status:'brand_reported'|'independently_verified'|'rejected'; reviewEvidence:string|null; createdAt:string;
   sellThroughBps:number|null; observedConversionBps:number|null;
-  scenarioComparison:{plannedSales:number;plannedProduction:number;salesDelta:number;productionDelta:number}|null;
+  conversionDifferenceBps:number|null;
+  scenarioComparison:{
+    plannedSales:number;plannedProduction:number;salesDelta:number;productionDelta:number;
+    plannedRevenueMinor:number|null;revenueDeltaMinor:number|null;expenseDeltaMinor:number|null;contributionDeltaMinor:number|null;
+  }|null;
 };
+export type CampaignHistory = Campaign & {latestFullRun:CommercialOutcome|null};
+export type RankedProduct = {productId:string;name:string;lifecycle:Lifecycle;verifiedRequests:number|null};
+export type WorkspaceIntelligence = {brandId:string;demand:DemandIntelligence;popularity:ApiPage<RankedProduct>};
 export type ProductIntelligence = {
   productId:string; campaignId:string|null; proposedCampaignId:string|null; demand:DemandIntelligence;
   opportunity:ReturnType<typeof assessOpportunity>; evidenceTypes:Record<'passiveInterest'|'verifiedRequests'|'statedPurchaseIntent'|'actualPurchases',string>;

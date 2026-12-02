@@ -20,7 +20,8 @@
 | Lint, TypeScript and production build | PASS | All commands exited successfully. |
 | Runtime dependency audit | PASS | npm audit reported zero known production dependency vulnerabilities at test time. |
 | Seeded search relevance | PASS | 126 of 126 expected results. |
-| Loaded search and performance | FAIL on seed-specific relevance | With 100,000 synthetic rows added, both the original and migrated schemas returned the same nine overlapping synthetic matches in place of seed expectations. Both completed all 126 requests. The migrated run measured 179.8 ms p95 on loopback. Compare times with care because these are single runs. |
+| Loaded search and performance | PASS | With 100,000 synthetic rows added, all 14 scale-specific relevance assertions passed. The 126-request workload measured 110.4 ms p95 against a 300 ms limit. The report still shows matches against the six-product answer key for comparison. |
+| Vercel deployment | PAUSED | `vercel.json` disables automatic Git deployments. The draft stays on the backend branch for local verification. |
 | Hosted configuration, mail and independent review | NOT VERIFIED | Validate actual grants and TLS, transactional delivery, privacy, and performance in an isolated hosted staging environment. |
 | Production frontend integration | NOT VERIFIED | Claude Code can integrate the versioned contracts with Discover, brand archives and dashboard screens. |
 

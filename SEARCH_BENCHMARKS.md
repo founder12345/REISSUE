@@ -19,10 +19,19 @@ Natural search phrases with explicit release years and decades constrain structu
 
 ## Reproduce
 
-Against a running seeded, disposable app:
+Run a local production build backed by a disposable PostgreSQL database. Seed the six demo products with `npm run db:seed`. With the app running, check all 126 seeded relevance expectations.
 
 ```sh
-SEARCH_TEST_ORIGIN=http://localhost:3014 node scripts/evaluate-search.mjs
+SEARCH_TEST_ORIGIN=http://localhost:3210 npm run test:search
 ```
 
-Load isolated rows incrementally with `tests/search/load-fixtures.sql` and psql `-v from_n=...` / `-v to_n=...`. The initial six demos already count toward the target. For example, use bounds 1–994 for a total of 1,000. Run the evaluation script with `--latency-only` for synthetic loads. Use `SEARCH_TEST_REPEATS` and `SEARCH_TEST_CONCURRENCY` for sustained tests. The fixture script rebuilds search data and analyses both tables. Never point it at a customer or beta database.
+For the loaded-catalogue gate, use a second disposable database. Apply migrations, seed it, and add 100,000 synthetic rows using the default bounds of `tests/search/load-fixtures.sql`.
+
+```sh
+psql -X "$REISSUE_LOAD_DATABASE_URL" -v ON_ERROR_STOP=1 -f tests/search/load-fixtures.sql
+SEARCH_TEST_ORIGIN=http://localhost:3211 npm run test:search -- --loaded
+```
+
+Port 3211 should serve the app connected to the loaded database. The test replays the 126-query workload, validates successful responses and suggestion structure, and requires p95 at or below 300 ms on loopback. It also runs 14 strict relevance checks for specific products and negative queries valid in the loaded catalogue. Those checks include the first and last synthetic references. The report retains the seed-expectation match count on the larger corpus so broad-query overlap remains visible.
+
+Use `-v from_n=… -v to_n=…` for intermediate fixture sizes, `--latency-only` for exploratory timing, and `SEARCH_TEST_REPEATS` and `SEARCH_TEST_CONCURRENCY` to sample longer workloads. `SEARCH_TEST_P95_LIMIT_MS` sets the loaded gate budget for a different test environment. Keep the fixture databases isolated from customer data.

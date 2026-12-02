@@ -62,9 +62,11 @@ Set `CHROMIUM_PATH` to use an already installed Chromium binary.
 
 ## Vercel launch checks
 
+Automatic Vercel deployments from Git are paused in `vercel.json`. Development and verification run locally until deployment is approved.
+
 Run all migrations against the target database before promotion and use a separate seeded database for a private preview. Keep `APP_ORIGIN` aligned with the exact origin used by each environment. Verify `/robots.txt`, `/sitemap.xml`, sign-in, a catalogue query and a reversible campaign interest registration after deployment. If upgrading an existing local demo database, rerun `npm run db:seed` to load the five attributed replacement photographs.
 
-Run `npm run test:search` against a running seeded app to check the 118-case search corpus. The [launch audit](docs/launch-audit.md) documents implementation changes, local measurements and remaining production work. Review the [privacy](app/privacy/page.tsx) and [terms](app/terms/page.tsx) drafts before opening registration.
+Run `npm run test:search` against a running seeded app to check all 126 relevance cases. The [loaded-catalogue gate](SEARCH_BENCHMARKS.md) covers search with 100,000 synthetic records. The [launch audit](docs/launch-audit.md) documents implementation changes, local measurements and remaining production work. Review the [privacy](app/privacy/page.tsx) and [terms](app/terms/page.tsx) drafts before opening registration.
 
 ## Phase 3
 - [Vercel deployment and Google OAuth](DEPLOYMENT.md)

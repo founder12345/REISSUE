@@ -12,11 +12,11 @@ type ProposedTerms={
   productionRequirements:{ minimumOrderQuantity?:number; manufacturingCostMinor?:number; fixedCostMinor?:number; variableCostMinor?:number };
 };
 const publicFields=`id,slug,name,description,brand_id AS "brandId",brand_slug AS "brandSlug",brand_name AS "brandName",
-  category,release_year AS "releaseYear",colours,materials,variants,sizes,authorized_image_url AS "authorizedImageUrl",
+  category,release_year AS "releaseYear",release_date AS "releaseDate",history,colours,materials,variants,sizes,authorized_image_url AS "authorizedImageUrl",
   lifecycle,archive,discover,embedded`;
 const privateFields=`p.id,p.slug,p.name,p.description,p.model,p.brand_id AS "brandId",c.slug AS category,p.release_year AS "releaseYear",
   p.discontinued_year AS "discontinuedYear",p.lifecycle_status='discontinued' AS "discontinuedConfirmed",p.colours,p.materials,p.variants,
-  x.sizes,x.specs,x.authorized_image_url AS "authorizedImageUrl",x.lifecycle,x.feasibility,x.exclusions,
+  p.release_date::text AS "releaseDate",p.history,x.sizes,x.specs,x.authorized_image_url AS "authorizedImageUrl",x.lifecycle,x.feasibility,x.exclusions,
   x.discontinuation_reason AS "discontinuationReason",x.decision_reason AS "decisionReason",
   jsonb_build_object('kind',x.source_kind,'reference',x.source_reference,'rights',x.source_rights,'retrievedOn',x.source_retrieved_on) AS provenance,
   jsonb_build_object('archive',x.archive,'discover',x.discover,'embedded',x.embedded,'evidence',x.publication_evidence,
@@ -76,14 +76,14 @@ export async function lockProduct(client:PoolClient, brandId:string, productId:s
 
 export async function editProduct(client:PoolClient, actor:string, brandId:string, existingId:string|null, input:Editorial) {
   await workspaceRole(client,brandId,['owner','editor']);
-  const params=[input.slug,input.name,await categoryId(client,input.category),input.description,input.model,input.releaseYear,
+  const params=[input.slug,input.name,await categoryId(client,input.category),input.description,input.model,input.releaseDate?Number(input.releaseDate.slice(0,4)):input.releaseYear,
     input.discontinuedYear,input.discontinuedConfirmed?'discontinued':'unknown',input.colours,input.materials,input.variants,brandId];
   const controls=[input.discontinuationReason,input.provenance.kind,input.provenance.reference,input.provenance.rights,
     input.provenance.retrievedOn,input.specs,input.sizes,input.authorizedImageUrl];
   if (!existingId) {
     const {id}=await one<{id:string}>(client,`INSERT INTO public.product_records(slug,name,category_id,description,model,release_year,
-      discontinued_year,lifecycle_status,colours,materials,variants,brand_id,engine_managed)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true) RETURNING id`,params);
+      discontinued_year,lifecycle_status,colours,materials,variants,brand_id,release_date,history,engine_managed)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,true) RETURNING id`,[...params,input.releaseDate??null,input.history??null]);
     await client.query(`INSERT INTO reissue_engine.product_controls(discontinuation_reason,source_kind,source_reference,source_rights,
       source_retrieved_on,specs,sizes,authorized_image_url,brand_id,product_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
       [...controls,brandId,id]);
@@ -96,12 +96,15 @@ export async function editProduct(client:PoolClient, actor:string, brandId:strin
   }
   const active=await client.query(`SELECT 1 FROM reissue_engine.campaigns WHERE product_id=$1 AND status IN ('active','paused')`,[existingId]);
   if (active.rowCount) throw new EngineError(409,'CONFLICT','Close the current campaign before editing product details.');
-  await client.query(`UPDATE public.product_records SET slug=$1,name=$2,category_id=$3,description=$4,model=$5,release_year=$6,
-    discontinued_year=$7,lifecycle_status=$8,colours=$9,materials=$10,variants=$11 WHERE brand_id=$12 AND id=$13`,
-    [...params,existingId]);
   await client.query(`UPDATE reissue_engine.product_controls SET discontinuation_reason=$1,source_kind=$2,source_reference=$3,
     source_rights=$4,source_retrieved_on=$5,specs=$6,sizes=$7,authorized_image_url=$8,archive=false,discover=false,embedded=false,
     publication_evidence=NULL,published_at=NULL WHERE brand_id=$9 AND product_id=$10`,[...controls,brandId,existingId]);
+  await client.query(`UPDATE public.product_records SET slug=$1,name=$2,category_id=$3,description=$4,model=$5,
+    release_year=CASE WHEN NOT $14 AND release_date IS NOT NULL AND $6::int IS NULL THEN release_year ELSE $6 END,
+    discontinued_year=$7,lifecycle_status=$8,colours=$9,materials=$10,variants=$11,
+    release_date=CASE WHEN $14 THEN $15::date ELSE release_date END,
+    history=CASE WHEN $16 THEN $17::text ELSE history END WHERE brand_id=$12 AND id=$13`,
+    [...params,existingId,input.releaseDate!==undefined,input.releaseDate??null,input.history!==undefined,input.history??null]);
   await audit(client,brandId,actor,'product.edited',existingId,{publicationReset:true});
   return privateProduct(client,brandId,existingId);
 }
@@ -142,6 +145,11 @@ export async function demandIntelligence(client:PoolClient, brandId:string, prod
     [brandId,productId,campaignId]);
   return requireRow(data);
 }
+export async function verifiedSample(client:PoolClient, brandId:string, productId:string, campaignId?:string) {
+  const {data}=await one<{data:{sampleSize:number|null}|null}>(client,'SELECT reissue_engine.verified_sample($1,$2,$3) AS data',
+    [brandId,productId,campaignId??null]);
+  return requireRow(data).sampleSize;
+}
 export async function productIntelligence(client:PoolClient, brandId:string, productId:string, requestedCampaign?:string):Promise<ProductIntelligence> {
   const product=await one<{lifecycle:string;exclusions:string[];feasibility:string}>(client,
     'SELECT lifecycle,exclusions,feasibility FROM reissue_engine.product_controls WHERE brand_id=$1 AND product_id=$2',[brandId,productId]);
@@ -162,8 +170,8 @@ export async function productIntelligence(client:PoolClient, brandId:string, pro
 
 export async function scenariosForProduct(client:PoolClient, brandId:string, productId:string,
   input:z.output<typeof engineSchemas.scenarioSet>, query:EngineQuery) {
-  const demand=await demandIntelligence(client,brandId,productId,query.campaignId);
+  const sampleSize=await verifiedSample(client,brandId,productId,query.campaignId);
   if (input.assumedRequests!==undefined) return productionScenarios(input.assumedRequests,input,'assumed');
-  if (demand.sampleSize===null) throw new EngineError(409,'INSUFFICIENT_SAMPLE','The observed sample is too small to report.');
-  return productionScenarios(demand.sampleSize,input,'observed');
+  if (sampleSize===null) throw new EngineError(409,'INSUFFICIENT_SAMPLE','The observed sample is too small to report.');
+  return productionScenarios(sampleSize,input,'observed');
 }

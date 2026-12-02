@@ -4,7 +4,7 @@ GRANT USAGE ON SCHEMA public,reissue_engine TO :"runtime_role";
 GRANT SELECT (id,email_verified_at,disabled_at,role) ON public.profiles TO :"runtime_role";
 GRANT SELECT (id,slug,name) ON public.brands,public.categories TO :"runtime_role";
 GRANT SELECT, INSERT ON public.product_records TO :"runtime_role";
-GRANT UPDATE (slug,name,description,model,category_id,release_year,discontinued_year,
+GRANT UPDATE (slug,name,description,history,model,category_id,release_year,release_date,discontinued_year,
   lifecycle_status,verification_level,colours,materials,variants) ON public.product_records TO :"runtime_role";
 GRANT USAGE ON SEQUENCE public.products_id_seq,reissue_engine.audit_id_seq TO :"runtime_role";
 GRANT SELECT,INSERT ON reissue_engine.workspaces,reissue_engine.members,
@@ -27,5 +27,7 @@ GRANT EXECUTE ON FUNCTION reissue_engine.verified_actor(),reissue_engine.is_admi
   reissue_engine.can_read(bigint),reissue_engine.can_edit(bigint),reissue_engine.accept_invitation(text),
   reissue_engine.provisioning_owner(text),reissue_engine.claim_workspace(bigint),reissue_engine.lock_own_signal(bigint,uuid),
   reissue_engine.product_intelligence(bigint,bigint,uuid),
-  reissue_engine.product_verified_summary(bigint,bigint) TO :"runtime_role";
+  reissue_engine.product_verified_summary(bigint,bigint),reissue_engine.brand_intelligence(bigint),
+  reissue_engine.popular_products(bigint,integer,bigint,integer),reissue_engine.verified_sample(bigint,bigint,uuid),
+  reissue_engine.valid_product_transition(text,text) TO :"runtime_role";
 COMMIT;
